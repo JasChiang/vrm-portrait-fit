@@ -1,0 +1,4 @@
+interface:
+  display_name: "3D 角色建模與多視角對稿"
+  short_description: "從文字或原畫補齊角色設定圖，分層建立與檢查 3D 角色、VRM 和動作"
+  default_prompt: "請用 $vrm-portrait-fit 先看本次主稿，缺圖用圖片生成模型補齊，用臉部十字分開校正鏡頭和五官，驗耳顎連動與髮束遮擋，逐階段並排對稿，按需自主回修，安排獨立盲審，分開驗收還原度、動作與播放。"
