@@ -16,6 +16,20 @@ import check_motion
 import mesh_sections
 
 PARENTS = {1: (), 2: (1,), 3: (2,), 4: (3,), 5: (1,), 6: (5,), 7: (4, 6), 8: (7,)}
+CALIBRATION = {
+    part + view: ("top", "eye", "chin") + (("shoulder", "waist", "hip", "knee", "ankle", "sole")
+                                           if part == "body" else ())
+    for part in ("head", "body") for view in ("Front", "Left", "Right", "Back")
+}
+DIAGNOSTICS = {
+    1: tuple(CALIBRATION),
+    2: ("meshCross",),
+    3: ("featureParts",),
+    4: ("faceDiffFront", "faceDiffLeft", "faceDiffRight", "occlusionLeft", "occlusionRight"),
+    5: ("jointProjection",),
+    6: ("paletteDiff",),
+    7: ("contact",),
+}
 ROLES = {
     1: "main body head bare features hair outfit handsFeet palette",
     2: "front left right side backUnder grey sectionPlot",
@@ -53,6 +67,10 @@ def template(n):
         clean = "combined" if n == 7 else "front" if "front" in roles else "clean"
         d["visual"] = dict(source="", image=clean, view="", expected="", seen="", decision="pending")
     d["images"] = {k: {"file": ""} for k in roles}
+    for role in DIAGNOSTICS.get(n, ()):
+        d["images"][role] = {"file": ""}
+        if n == 1:
+            d["images"][role]["levels"] = dict.fromkeys(CALIBRATION[role])
     if n == 1:
         d.update(maker="", origin="", motion=dict(bound=[], active=[], changing=[]))
         for k in roles[1:]:
@@ -136,7 +154,7 @@ def check_images(n, images, get):
     crops, pixels = {}, set()
     for role, ref in images.items():
         path = get(ref["file"])
-        if n == 1 and role != "main":
+        if n == 1 and role != "main" and role not in CALIBRATION:
             require(ref["master"] == images["main"]["file"] and ref["file"] != ref["master"],
                     f"{role}: expected a supplement referencing this master")
         with Image.open(path) as im:
@@ -145,6 +163,20 @@ def check_images(n, images, get):
             x, y, w, h = box
             require(all(type(k) is int for k in box) and 0 <= x < w <= im.width and 0 <= y < h <= im.height,
                     f"{role}: invalid image region")
+            if n == 1 and role in CALIBRATION:
+                levels = ref["levels"]
+                require(levels.keys() == set(CALIBRATION[role]), f"{role}: missing calibration levels")
+                require(all(v is None or (number(v) and 0 <= v < h-y) for v in levels.values()),
+                        f"{role}: expected crop-relative height or null")
+                bottom = "sole" if role.startswith("body") else "chin"
+                require(number(levels["top"]) and (role == "headBack" or number(levels[bottom])),
+                        f"{role}: need visible limits")
+                if levels[bottom] is not None:
+                    require(levels["top"] < levels[bottom], f"{role}: reversed limits")
+                if levels["eye"] is not None:
+                    require(levels["top"] < levels["eye"] and
+                            (levels["chin"] is None or levels["eye"] < levels["chin"]),
+                            f"{role}: invalid eye height")
             for a, b, c, d in crops.setdefault(path, []):
                 require(w <= a or h <= b or x >= c or y >= d, f"{role}: overlapping regions in {path.name}")
             crops[path].append(box)
@@ -162,8 +194,9 @@ def check_visual(n, d, design, get):
     visual = d["visual"]
     require(visual.keys() == template(n)["visual"].keys(), "incomplete visual comparison")
     require(visual["decision"] == "pass", "visual comparison pending or needs revision")
-    require(visual["source"] in design["images"], "identify the stage 1 reference image")
-    require(visual["image"] in d["images"] and visual["image"] not in {"trace", "overlay", "sectionPlot"},
+    require(visual["source"] in ROLES[1].split(), "identify the stage 1 reference image")
+    require(visual["image"] in d["images"] and visual["image"] not in DIAGNOSTICS.get(n, ())
+            and visual["image"] not in {"trace", "overlay", "sectionPlot"},
             "identify the clean model view")
     detail(visual["view"], "view", 1)
     prose({k: visual[k] for k in ("expected", "seen")}, ("expected", "seen"))
@@ -171,7 +204,7 @@ def check_visual(n, d, design, get):
         require(item.keys() == {*REPAIR, "before", "after", "source", "view"},
                 "a repair needs the reference, view and both renders")
         prose({k: item[k] for k in REPAIR}, REPAIR)
-        require(item["source"] in design["images"], "identify the repair reference")
+        require(item["source"] in ROLES[1].split(), "identify the repair reference")
         detail(item["view"], "repair view", 1)
         # The final after view may also serve as a regular stage image.
         # Compare only within this pair, allowing reuse between consecutive rounds.

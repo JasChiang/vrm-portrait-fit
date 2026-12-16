@@ -133,7 +133,7 @@ def fill(root, n, candidate):
         for i, (name, item) in enumerate(roles.items()):
             x = side*i
             draw.polygon([(x+7, 121), (x+100, 133-i), (x+42+i*5, 8+n)],
-                         fill=(n*28, i*23, 130), outline="black")
+                         fill=(n*28, i*13, 130), outline="black")
             draw.text((x+5, 5), f"{n} / {name}", fill="black")
             box = [x, 0, x+side, side]
             if n == 1 and name == "main":
@@ -141,7 +141,13 @@ def fill(root, n, candidate):
                 sheet.crop(box).save(root / MASTER)
             else:
                 item.update(file=f"art/sheet-{n}.png", box=box)
-                if n == 1:
+                if n == 1 and "levels" in item:
+                    item["levels"]["top"] = 9
+                    if not name.endswith("Back"):
+                        item["levels"].update(eye=42, chin=66)
+                    if name.startswith("body"):
+                        item["levels"].update(shoulder=72, waist=81, hip=94, knee=110, ankle=125, sole=132)
+                elif n == 1:
                     item["master"] = MASTER
         sheet.save(root / f"art/sheet-{n}.png")
     if n == 1:
@@ -341,6 +347,24 @@ class StageGate(unittest.TestCase):
                 cli(CHECK, self.root, "--prepare", 1, reject=True)
         with replaced(self.root / MASTER, b"fake png"):
             cli(CHECK, self.root, "--prepare", 1, reject=True)
+
+    def test_missing_views_and_layer_evidence(self):
+        rec = self.draft(1)
+        self.reject_edits(1, rec, {
+            "missing side": lambda d: d["images"].pop("bodyRight"),
+            "outside crop": lambda d: d["images"]["headFront"]["levels"].update(eye=145),
+            "no height": lambda d: d["images"]["bodyLeft"]["levels"].update(sole=None),
+            "flipped levels": lambda d: d["images"]["headLeft"]["levels"].update(chin=15),
+        })
+        for n, keys in [(2, ["meshCross"]), (3, ["featureParts"]),
+                        (4, ["faceDiffFront", "faceDiffLeft", "faceDiffRight", "occlusionLeft", "occlusionRight"]),
+                        (5, ["jointProjection"]), (6, ["paletteDiff"]), (7, ["contact"])]:
+            rec = self.draft(n)
+            self.reject_edits(n, rec, {key: lambda d, k=key: d["images"].pop(k) for key in keys})
+            self.reject_edits(n, rec, {
+                "diagnostic as clean": lambda d: d["visual"].update(image=keys[0]),
+                "annotation as master": lambda d: d["visual"].update(source="headLeft"),
+            })
 
     def test_head_controls_and_section_geometry(self):
         rec = self.draft(2)
